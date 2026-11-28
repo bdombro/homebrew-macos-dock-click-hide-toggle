@@ -18,7 +18,7 @@ class MacosDockClickHideToggle < Formula
 
   service do
     run [opt_bin/"macos-dock-click-hide-toggle", "start"]
-    keep_alive successful_exit: false
+    keep_alive true
     # Homebrew includes Aqua in its generated session types; use without sudo.
     working_dir var
     log_path var/"log/macos-dock-click-hide-toggle.log"

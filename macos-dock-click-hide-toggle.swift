@@ -1,9 +1,15 @@
 #!/usr/bin/env swift
 import Cocoa
 import ApplicationServices
+import Dispatch
+
+func log(_ message: String) {
+    let timestamp = ISO8601DateFormatter().string(from: Date())
+    fputs("\(timestamp) \(message)\n", stderr)
+}
 
 func fail(_ message: String) -> Never {
-    fputs("\(message)\n", stderr)
+    log(message)
     exit(1)
 }
 
@@ -53,7 +59,7 @@ final class DockClickHandler {
         guard error != .success, error != .noValue,
               error != lastAccessibilityError else { return }
         lastAccessibilityError = error
-        fputs("Cannot inspect the Dock (Accessibility error \(error.rawValue)). Check Accessibility permission.\n", stderr)
+        log("Cannot inspect the Dock (Accessibility error \(error.rawValue)). Check Accessibility permission.")
     }
 
     func applicationURL(at point: CGPoint) -> URL? {
@@ -90,7 +96,7 @@ final class DockClickHandler {
             return nil
         }
         guard let url = value as? URL, url.isFileURL else {
-            fputs("The Dock application icon did not expose a file URL.\n", stderr)
+            log("The Dock application icon did not expose a file URL.")
             return nil
         }
         return url.resolvingSymlinksInPath().standardizedFileURL
@@ -101,7 +107,7 @@ final class DockClickHandler {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             candidate = nil
             pendingMouseDown = nil
-            fputs("Dock event tap was disabled; re-enabling it.\n", stderr)
+            log("Dock event tap was disabled by \(type == .tapDisabledByTimeout ? "timeout" : "user input"); re-enabling it.")
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return unchanged
         }
@@ -129,7 +135,7 @@ final class DockClickHandler {
                 return unchanged
             }
             guard let copy = event.copy() else {
-                fputs("Cannot buffer the Dock mouse-down event.\n", stderr)
+                log("Cannot buffer the Dock mouse-down event.")
                 return unchanged
             }
             candidate = frontmost
@@ -153,7 +159,7 @@ final class DockClickHandler {
                 target, kAXHiddenAttribute as CFString, kCFBooleanTrue
             )
             guard hideError == .success else {
-                fputs("Could not hide \(application.localizedName ?? "the application") (Accessibility error \(hideError.rawValue)).\n", stderr)
+                log("Could not hide \(application.localizedName ?? "the application") (Accessibility error \(hideError.rawValue)).")
                 replayMouseDown(proxy: proxy)
                 return unchanged
             }
@@ -166,7 +172,7 @@ final class DockClickHandler {
 
 let handler = DockClickHandler()
 func startMonitoring() {
-    fputs("Accessibility approved; creating the Dock mouse event tap.\n", stderr)
+    log("Accessibility approved; creating the Dock mouse event tap.")
     let events: CGEventMask = (1 << CGEventType.leftMouseDown.rawValue)
         | (1 << CGEventType.leftMouseUp.rawValue)
         | (1 << CGEventType.leftMouseDragged.rawValue)
@@ -190,24 +196,47 @@ func startMonitoring() {
     }
     CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
     CGEvent.tapEnable(tap: tap, enable: true)
-    fputs("Dock click-to-hide is running (pid \(getpid())). Press Ctrl+C to stop.\n", stderr)
+    log("Dock click-to-hide is running (pid \(getpid())). Press Ctrl+C to stop.")
 }
 
 let application = NSApplication.shared
 guard application.setActivationPolicy(.accessory) else {
     fail("Cannot initialize the background AppKit application.")
 }
-fputs("Starting Dock click-to-hide (pid \(getpid())).\n", stderr)
+log("Starting Dock click-to-hide (pid \(getpid())).")
 let options = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true]
-if AXIsProcessTrustedWithOptions(options as CFDictionary) {
+var accessibilityTrusted = AXIsProcessTrustedWithOptions(options as CFDictionary)
+var waitingForInitialApproval = !accessibilityTrusted
+if accessibilityTrusted {
     startMonitoring()
 } else {
-    fputs("Waiting for Accessibility approval. Allow this executable (or your terminal when running there) in System Settings > Privacy & Security > Accessibility / Device Control and Data Access. Press Ctrl+C to cancel.\n", stderr)
-    Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { timer in
-        if AXIsProcessTrusted() {
-            timer.invalidate()
+    log("Waiting for Accessibility approval. Allow this executable (or your terminal when running there) in System Settings > Privacy & Security > Accessibility / Device Control and Data Access. Press Ctrl+C to cancel.")
+}
+Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
+    let trusted = AXIsProcessTrusted()
+    if trusted != accessibilityTrusted {
+        log("Accessibility access \(trusted ? "restored" : "removed").")
+        accessibilityTrusted = trusted
+        if trusted && waitingForInitialApproval {
+            waitingForInitialApproval = false
             startMonitoring()
         }
     }
+}
+Timer.scheduledTimer(withTimeInterval: 600, repeats: true) { _ in
+    log("Heartbeat: running (pid \(getpid()), Accessibility \(AXIsProcessTrusted() ? "approved" : "not approved")).")
+}
+
+let terminatingSignals: [Int32] = [SIGINT, SIGTERM, SIGHUP]
+var signalSources: [DispatchSourceSignal] = []
+for terminatingSignal in terminatingSignals {
+    signal(terminatingSignal, SIG_IGN)
+    let source = DispatchSource.makeSignalSource(signal: terminatingSignal, queue: .main)
+    source.setEventHandler {
+        log("Received termination signal \(terminatingSignal); stopping (pid \(getpid())).")
+        application.terminate(nil)
+    }
+    source.resume()
+    signalSources.append(source)
 }
 application.run()

@@ -127,6 +127,10 @@ To inspect recent startup and permission messages:
 tail -n 50 "$(brew --prefix)/var/log/macos-dock-click-hide-toggle.log"
 ```
 
+Each line is timestamped. The log also records Accessibility changes, caught
+termination signals, and a heartbeat every 10 minutes so a missing process can
+be distinguished from a process that never reached startup.
+
 ## Development and releases
 
 <details>
@@ -182,8 +186,10 @@ then run `build/bin/macos-dock-click-hide-toggle start`; stop with **Ctrl+C**.
 Foreground use may attribute permission to your terminal. Packaging changes do
 not change the native runtime.
 
-The service runs `macos-dock-click-hide-toggle start`. Homebrew's generated
-session types include Aqua but are not Aqua-only.
+The service runs `macos-dock-click-hide-toggle start`. It is configured to
+restart after any process exit, while an intentional `brew services stop`
+remains stopped. Homebrew's generated session types include Aqua but are not
+Aqua-only.
 
 ### Releases (maintainers)
 
