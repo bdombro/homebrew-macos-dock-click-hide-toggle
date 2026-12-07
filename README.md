@@ -147,7 +147,7 @@ just build                          # build/sign only; never installs or starts
 build/bin/macos-dock-click-hide-toggle --help
 build/bin/macos-dock-click-hide-toggle --version
 just install-local                  # also: just install
-just reinstall-local                # also: just reinstall
+just upgrade                        # also: just update
 just test-release                   # install/test checked-in public release formula
 just install-production             # switch back to the public remote tap
 just uninstall                      # stop/remove Homebrew keg and this tap
@@ -167,10 +167,12 @@ Tap removal delegates to `brew untap` without custom origin or working-tree
 checks. Source symlink creation refuses any existing path, including a
 dangling symlink.
 
-`reinstall-local` requires this checkout's symlink tap and installed keg. It
-stops the service, rebuilds and replaces only the Homebrew executable in the
-Cellar. There is no private executable copy or separate local service.
-Every install/reinstall leaves the service stopped.
+`upgrade` requires this checkout's symlink tap and installed keg. It rebuilds
+and atomically replaces only the Homebrew executable in the Cellar, then
+restarts the service only when it was already running. There is no private
+executable copy or separate local service. `update` is an alias, and the old
+`reinstall` and `reinstall-local` names remain available. Fresh local
+installation and uninstallation leave the service stopped.
 
 Build output is `build/bin/macos-dock-click-hide-toggle`. `VERSION` is canonical;
 release builds use `APP_VERSION` to embed the target version before updating

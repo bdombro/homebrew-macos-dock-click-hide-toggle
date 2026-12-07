@@ -37,11 +37,16 @@ install-production: uninstall
     brew tap '{{tap}}'
     HOMEBREW_NO_INSTALL_CLEANUP=1 brew install --formula '{{formula}}'
 
-# Alias for quick local rebuild/replacement.
-reinstall: reinstall-local
+# Upgrade a local Homebrew installation in place.
+alias update := upgrade
+upgrade: upgrade-local
 
-# Stop service, rebuild and replace the Homebrew executable (install-local first).
-reinstall-local:
+# Compatibility aliases for the previous quick rebuild command.
+alias reinstall := upgrade
+alias reinstall-local := upgrade
+
+# Rebuild and replace the Homebrew executable, preserving service state (install-local first).
+upgrade-local:
     #!/bin/zsh
     set -eu -o pipefail
     [[ -L '{{tap_path}}' && "$(readlink '{{tap_path}}')" == '{{justfile_directory()}}' ]] || { print -u2 'Run just install-local first.'; exit 1; }
@@ -50,10 +55,15 @@ reinstall-local:
       print -u2 'Run just install-local first.'
       exit 1
     fi
-    brew services stop '{{formula}}'
     just build
     destination="$(brew --prefix '{{formula}}')/bin/{{name}}"
-    install -m 755 'build/bin/{{name}}' "$destination"
+    staged="${destination}.new.$$"
+    trap 'rm -f -- "$staged"' EXIT
+    install -m 755 'build/bin/{{name}}' "$staged"
+    mv -f -- "$staged" "$destination"
+    if brew services list | awk -v service='{{name}}' '$1 == service && $2 == "started" { found = 1 } END { exit !found }'; then
+      brew services restart '{{formula}}'
+    fi
 
 # Remove the Homebrew keg and this tap only; keep logs and never start services.
 uninstall:

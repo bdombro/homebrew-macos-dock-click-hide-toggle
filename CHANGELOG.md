@@ -5,6 +5,16 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- Improve release-tooling reliability and maintenance.
+- Add `upgrade` and `update` commands that replace the local executable and
+  preserve the Homebrew service's running state.
+
+### Fixed
+
+- Preserve hide/show toggling when a Dock icon is clicked in quick succession.
+
 ## [0.1.4] - 2026-11-14
 
 ### Changed

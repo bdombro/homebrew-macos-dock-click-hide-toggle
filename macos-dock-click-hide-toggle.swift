@@ -47,8 +47,21 @@ final class DockClickHandler {
     var pendingMouseDown: CGEvent?
     var lastAccessibilityError: AXError?
 
+    func normalizeClickState(_ event: CGEvent) {
+        if event.getIntegerValueField(.mouseEventClickState) > 1 {
+            // The preceding click may have been consumed, so forward repeats as a fresh click.
+            event.setIntegerValueField(.mouseEventClickState, value: 1)
+        }
+    }
+
+    func forwardUnmodifiedClick(_ event: CGEvent) -> Unmanaged<CGEvent> {
+        normalizeClickState(event)
+        return Unmanaged.passUnretained(event)
+    }
+
     func replayMouseDown(proxy: CGEventTapProxy) {
         if let pendingMouseDown {
+            normalizeClickState(pendingMouseDown)
             pendingMouseDown.tapPostEvent(proxy)
         }
         pendingMouseDown = nil
@@ -117,8 +130,7 @@ final class DockClickHandler {
         }
 
         let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
-        guard event.flags.intersection(modifiers).isEmpty,
-              event.getIntegerValueField(.mouseEventClickState) == 1 else {
+        guard event.flags.intersection(modifiers).isEmpty else {
             replayMouseDown(proxy: proxy)
             return unchanged
         }
@@ -132,11 +144,11 @@ final class DockClickHandler {
                   let bundleURL = frontmost.bundleURL,
                   applicationURL(at: event.location) ==
                     bundleURL.resolvingSymlinksInPath().standardizedFileURL else {
-                return unchanged
+                return forwardUnmodifiedClick(event)
             }
             guard let copy = event.copy() else {
                 log("Cannot buffer the Dock mouse-down event.")
-                return unchanged
+                return forwardUnmodifiedClick(event)
             }
             candidate = frontmost
             pendingMouseDown = copy
@@ -152,7 +164,7 @@ final class DockClickHandler {
                   applicationURL(at: event.location) ==
                     bundleURL.resolvingSymlinksInPath().standardizedFileURL else {
                 replayMouseDown(proxy: proxy)
-                return unchanged
+                return forwardUnmodifiedClick(event)
             }
             let target = AXUIElementCreateApplication(application.processIdentifier)
             let hideError = AXUIElementSetAttributeValue(
@@ -161,7 +173,7 @@ final class DockClickHandler {
             guard hideError == .success else {
                 log("Could not hide \(application.localizedName ?? "the application") (Accessibility error \(hideError.rawValue)).")
                 replayMouseDown(proxy: proxy)
-                return unchanged
+                return forwardUnmodifiedClick(event)
             }
             // The Dock must see neither half, or it can activate the app or open its menu.
             return nil
