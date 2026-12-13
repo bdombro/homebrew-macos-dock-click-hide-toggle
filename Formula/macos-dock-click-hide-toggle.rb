@@ -1,9 +1,9 @@
 class MacosDockClickHideToggle < Formula
   desc "Click a frontmost application's Dock icon to hide it"
   homepage "https://github.com/bdombro/homebrew-macos-dock-click-hide-toggle"
-  url "https://github.com/bdombro/homebrew-macos-dock-click-hide-toggle/releases/download/v0.1.4/macos-dock-click-hide-toggle.zip"
-  version "0.1.4"
-  sha256 "40a7b7f5e4e65dea07bda4b7b6e4cd63df747bb361909e09f09e9210c67b7b3a"
+  url "https://github.com/bdombro/homebrew-macos-dock-click-hide-toggle/releases/download/v0.1.5/macos-dock-click-hide-toggle.zip"
+  version "0.1.5"
+  sha256 "28147979e3bd19f56e5d853611a2d774e09ca819272d0166b7101f325221eeab"
   license "ISC"
 
   depends_on arch: :arm64
@@ -18,7 +18,7 @@ class MacosDockClickHideToggle < Formula
 
   service do
     run [opt_bin/"macos-dock-click-hide-toggle", "start"]
-    keep_alive true
+    keep_alive successful_exit: false
     # Homebrew includes Aqua in its generated session types; use without sudo.
     working_dir var
     log_path var/"log/macos-dock-click-hide-toggle.log"

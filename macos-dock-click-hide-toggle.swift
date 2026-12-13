@@ -24,6 +24,12 @@ case "-h", "--help":
       start      Run in the foreground until Ctrl+C.
       --version  Print the current version.
       --help, -h Show this help.
+
+    Manage the background service with Homebrew (never use sudo):
+      brew services start bdombro/macos-dock-click-hide-toggle/macos-dock-click-hide-toggle
+      brew services stop bdombro/macos-dock-click-hide-toggle/macos-dock-click-hide-toggle
+      brew services list
+
     Click the frontmost app's Dock icon to hide it. Other Dock clicks,
     modified clicks, and drags retain their normal behavior.
     Requires Accessibility permission on each Mac.
@@ -45,23 +51,20 @@ final class DockClickHandler {
     var tap: CFMachPort?
     var candidate: NSRunningApplication?
     var pendingMouseDown: CGEvent?
+    var consumedDockApplicationURL: URL?
     var lastAccessibilityError: AXError?
 
-    func normalizeClickState(_ event: CGEvent) {
-        if event.getIntegerValueField(.mouseEventClickState) > 1 {
-            // The preceding click may have been consumed, so forward repeats as a fresh click.
-            event.setIntegerValueField(.mouseEventClickState, value: 1)
-        }
-    }
-
-    func forwardUnmodifiedClick(_ event: CGEvent) -> Unmanaged<CGEvent> {
-        normalizeClickState(event)
-        return Unmanaged.passUnretained(event)
+    func normalizeConsumedDockClick(_ event: CGEvent, dockURL: URL?) -> Bool {
+        guard event.getIntegerValueField(.mouseEventClickState) > 1,
+              let consumedDockApplicationURL,
+              dockURL == consumedDockApplicationURL else { return false }
+        // The previous Dock click was consumed, so let a rapid repeat toggle the app.
+        event.setIntegerValueField(.mouseEventClickState, value: 1)
+        return true
     }
 
     func replayMouseDown(proxy: CGEventTapProxy) {
         if let pendingMouseDown {
-            normalizeClickState(pendingMouseDown)
             pendingMouseDown.tapPostEvent(proxy)
         }
         pendingMouseDown = nil
@@ -120,6 +123,7 @@ final class DockClickHandler {
         if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
             candidate = nil
             pendingMouseDown = nil
+            consumedDockApplicationURL = nil
             log("Dock event tap was disabled by \(type == .tapDisabledByTimeout ? "timeout" : "user input"); re-enabling it.")
             if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
             return unchanged
@@ -131,6 +135,9 @@ final class DockClickHandler {
 
         let modifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
         guard event.flags.intersection(modifiers).isEmpty else {
+            if type == .leftMouseDown {
+                consumedDockApplicationURL = nil
+            }
             replayMouseDown(proxy: proxy)
             return unchanged
         }
@@ -138,22 +145,32 @@ final class DockClickHandler {
         if type == .leftMouseDown {
             candidate = nil
             pendingMouseDown = nil
+            let dockURL = applicationURL(at: event.location)
+            if !normalizeConsumedDockClick(event, dockURL: dockURL) {
+                consumedDockApplicationURL = nil
+            }
             // Capture before the Dock can activate a different app.
             guard let frontmost = NSWorkspace.shared.frontmostApplication,
                   !frontmost.isHidden,
                   let bundleURL = frontmost.bundleURL,
-                  applicationURL(at: event.location) ==
+                  dockURL ==
                     bundleURL.resolvingSymlinksInPath().standardizedFileURL else {
-                return forwardUnmodifiedClick(event)
+                return unchanged
             }
             guard let copy = event.copy() else {
                 log("Cannot buffer the Dock mouse-down event.")
-                return forwardUnmodifiedClick(event)
+                return unchanged
             }
             candidate = frontmost
             pendingMouseDown = copy
             return nil
         } else if type == .leftMouseUp {
+            if consumedDockApplicationURL != nil {
+                _ = normalizeConsumedDockClick(
+                    event,
+                    dockURL: applicationURL(at: event.location)
+                )
+            }
             defer {
                 candidate = nil
                 pendingMouseDown = nil
@@ -164,7 +181,7 @@ final class DockClickHandler {
                   applicationURL(at: event.location) ==
                     bundleURL.resolvingSymlinksInPath().standardizedFileURL else {
                 replayMouseDown(proxy: proxy)
-                return forwardUnmodifiedClick(event)
+                return unchanged
             }
             let target = AXUIElementCreateApplication(application.processIdentifier)
             let hideError = AXUIElementSetAttributeValue(
@@ -173,9 +190,12 @@ final class DockClickHandler {
             guard hideError == .success else {
                 log("Could not hide \(application.localizedName ?? "the application") (Accessibility error \(hideError.rawValue)).")
                 replayMouseDown(proxy: proxy)
-                return forwardUnmodifiedClick(event)
+                return unchanged
             }
             // The Dock must see neither half, or it can activate the app or open its menu.
+            consumedDockApplicationURL = bundleURL
+                .resolvingSymlinksInPath()
+                .standardizedFileURL
             return nil
         }
         return unchanged

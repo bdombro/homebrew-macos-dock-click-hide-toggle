@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-13
+
 ### Changed
 
 - Improve release-tooling reliability and maintenance.
@@ -14,6 +16,7 @@ and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - Preserve hide/show toggling when a Dock icon is clicked in quick succession.
+- Preserve double-click behavior outside the Dock.
 
 ## [0.1.4] - 2026-11-14
 

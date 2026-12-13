@@ -65,7 +65,7 @@ The version comes from VERSION; APP_VERSION overrides it for release builds.`);
   }
   const justfile = join(ROOT, "justfile");
   const quoted = /^[a-zA-Z0-9_/@%+=:,.-]+$/.test(justfile) ? justfile : `'${justfile.replaceAll("'", "'\"'\"'")}'`;
-  console.log(`Built: ${join(directory, NAME)}\nInstall with: just --justfile ${quoted} install`);
+  console.log(`Built: ${join(directory, NAME)}`);
 }
 
 if (import.meta.main) cli("Build", main);
